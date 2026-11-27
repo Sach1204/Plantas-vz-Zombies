@@ -9,29 +9,35 @@ PLANTILLA = """\
 // ============================================================================
 // CREDENCIALES DEL DISPOSITIVO
 // Este archivo se actualiza automáticamente desde el backend al crear una
-// planta o al consultar sus credenciales. No hace falta editar estas líneas.
+// planta. No hace falta editar estas líneas ni copiar tokens a mano.
 // ============================================================================
 #define DEVICE_ID    "{dispositivo_id}"
 #define DEVICE_TOKEN "{token_dispositivo}"
+#define DEVICE_KEY   "{device_key}"
 #define ESPECIE      "{especie}" // Opciones: sansevieria, potos, suculenta, helecho, lavanda, manito
 
 // ============================================================================
-// CONFIGURACIÓN DE RED Y SERVIDOR
+// CONFIGURACIÓN INICIAL (se sobrescribe desde el portal de la OLED)
 // ============================================================================
-#define WIFI_SSID     "Wokwi-GUEST"
-#define WIFI_PASSWORD ""
+#define WIFI_SSID        "TU_WIFI_2.4GHZ"
+#define WIFI_PASSWORD    "TU_PASSWORD"
+#define BACKEND_BASE_URL "http://192.168.1.50:5000"
 
-// En el simulador Wokwi, "host.wokwi.internal" redirige al localhost de tu máquina.
-#define BACKEND_BASE_URL "http://host.wokwi.internal:5000"
+#define INTERVALO_SEGUNDOS 10
 
-// Intervalo de reporte de lecturas (en segundos)
-#define INTERVALO_SEGUNDOS 5
-
-// Asignación de pines (coincide exactamente con diagram.json)
 #define PIN_DHT        15
-#define PIN_LDR        34
-#define PIN_LED_OK     18
-#define PIN_LED_ALERTA 19
+#define PIN_LDR        26
+#define PIN_IR         4
+#define OLED_SDA       21
+#define OLED_SCL       22
+#define OLED_ADDRESS   0x3C
+
+#define DHT_ES_DHT11 0
+
+#define LDR_DO_ACTIVO_LOW    1
+#define LDR_LUX_OSCURO       100.0f
+#define LDR_LUX_CLARO        1000.0f
+#define IR_ACTIVO_LOW        1
 
 #endif // CONFIG_H
 """
@@ -41,7 +47,7 @@ class EscritorConfiguracionDispositivo:
     def __init__(self, ruta):
         self.ruta = Path(ruta) if ruta else None
 
-    def escribir(self, planta, token_dispositivo):
+    def escribir(self, planta, token_dispositivo, device_key=None):
         if self.ruta is None:
             return
         try:
@@ -54,6 +60,8 @@ class EscritorConfiguracionDispositivo:
         contenido = _definir(contenido, "DEVICE_ID", planta.dispositivo_id)
         contenido = _definir(contenido, "DEVICE_TOKEN", token_dispositivo)
         contenido = _definir(contenido, "ESPECIE", planta.especie.nombre)
+        if device_key:
+            contenido = _definir(contenido, "DEVICE_KEY", device_key)
 
         try:
             self.ruta.parent.mkdir(parents=True, exist_ok=True)

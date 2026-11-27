@@ -50,6 +50,78 @@ class SQLiteColaboradores(ColaboradoresPort):
             ).fetchone()
         return fila is not None
 
+    def crear_invitacion(self, planta_id, usuario_id: UsuarioId, invitado_por: UsuarioId, rol, creado_en):
+        with self.base_datos.conectar() as conexion:
+            conexion.execute(
+                """
+                INSERT INTO invitaciones
+                    (planta_id, usuario_id, invitado_por, rol, estado, creado_en, respondida_en)
+                VALUES (?, ?, ?, ?, 'PENDIENTE', ?, NULL)
+                ON CONFLICT(planta_id, usuario_id) DO UPDATE SET
+                    invitado_por = excluded.invitado_por,
+                    rol = excluded.rol,
+                    estado = 'PENDIENTE',
+                    creado_en = excluded.creado_en,
+                    respondida_en = NULL
+                """,
+                (planta_id, str(usuario_id), str(invitado_por), rol, creado_en),
+            )
+
+    def obtener_invitacion(self, planta_id, usuario_id: UsuarioId):
+        with self.base_datos.conectar() as conexion:
+            fila = conexion.execute(
+                """
+                SELECT planta_id, usuario_id, invitado_por, rol, estado, creado_en
+                FROM invitaciones
+                WHERE planta_id = ? AND usuario_id = ?
+                """,
+                (planta_id, str(usuario_id)),
+            ).fetchone()
+        return dict(fila) if fila else None
+
+    def listar_invitaciones_usuario(self, usuario_id: UsuarioId):
+        with self.base_datos.conectar() as conexion:
+            filas = conexion.execute(
+                """
+                SELECT i.planta_id, p.nombre AS planta_nombre, u.email AS invitado_por_email,
+                       i.rol, i.creado_en
+                FROM invitaciones i
+                JOIN plantas p ON p.id = i.planta_id
+                JOIN usuarios u ON u.id = i.invitado_por
+                WHERE i.usuario_id = ? AND i.estado = 'PENDIENTE'
+                ORDER BY i.creado_en DESC
+                """,
+                (str(usuario_id),),
+            ).fetchall()
+        return [dict(fila) for fila in filas]
+
+    def listar_invitaciones_planta(self, planta_id):
+        with self.base_datos.conectar() as conexion:
+            filas = conexion.execute(
+                """
+                SELECT i.planta_id, i.usuario_id, i.rol, i.creado_en,
+                       u.email AS email
+                FROM invitaciones i
+                JOIN usuarios u ON u.id = i.usuario_id
+                WHERE i.planta_id = ? AND i.estado = 'PENDIENTE'
+                ORDER BY i.creado_en DESC
+                """,
+                (planta_id,),
+            ).fetchall()
+        return [dict(fila) for fila in filas]
+
+    def responder_invitacion(self, planta_id, usuario_id: UsuarioId, estado, respondida_en):
+        with self.base_datos.conectar() as conexion:
+            cursor = conexion.execute(
+                """
+                UPDATE invitaciones
+                SET estado = ?, respondida_en = ?
+                WHERE planta_id = ? AND usuario_id = ? AND estado = 'PENDIENTE'
+                """,
+                (estado, respondida_en, planta_id, str(usuario_id)),
+            )
+        return cursor.rowcount > 0
+
     def registrar_actividad(self, planta_id, usuario_id: UsuarioId, accion, marca_temporal):
         with self.base_datos.conectar() as conexion:
             conexion.execute(

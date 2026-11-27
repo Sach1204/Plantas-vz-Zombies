@@ -3,7 +3,7 @@ from functools import wraps
 from flask import current_app, g, jsonify, request
 
 from app.domain.entities.usuario_id import UsuarioId
-from app.infrastructure.security.jwt_tokens import TokenInvalido
+from app.domain.exceptions import TokenInvalido
 
 
 def requiere_usuario(vista):
@@ -23,7 +23,7 @@ def requiere_usuario(vista):
 def requiere_dispositivo(vista):
     @wraps(vista)
     def protegida(*args, **kwargs):
-        claims = _verificar_token("dispositivo")
+        claims = _verificar_dispositivo()
         if not isinstance(claims, dict):
             return claims
         dispositivo_id = kwargs.get("dispositivo_id")
@@ -39,14 +39,32 @@ def requiere_dispositivo(vista):
     return protegida
 
 
-def _verificar_token(tipo):
+def _token_de_la_peticion():
     autorizacion = request.headers.get("Authorization", "")
     esquema, separador, token = autorizacion.partition(" ")
     if esquema.lower() != "bearer" or not separador or not token.strip():
+        return None
+    return token.strip()
+
+
+def _verificar_dispositivo():
+    token = _token_de_la_peticion()
+    if token is None:
+        return jsonify({"error": "TOKEN_REQUERIDO"}), 401
+    servicio = current_app.extensions["matera"]["autenticar_dispositivo"]
+    try:
+        return servicio.ejecutar(token)
+    except TokenInvalido as error:
+        return jsonify({"error": str(error) or "TOKEN_INVALIDO"}), 401
+
+
+def _verificar_token(tipo):
+    token = _token_de_la_peticion()
+    if token is None:
         return jsonify({"error": "TOKEN_REQUERIDO"}), 401
 
     servicio = current_app.extensions["jwt_tokens"]
     try:
-        return servicio.verificar(token.strip(), tipo)
+        return servicio.verificar(token, tipo)
     except TokenInvalido:
         return jsonify({"error": "TOKEN_INVALIDO"}), 401

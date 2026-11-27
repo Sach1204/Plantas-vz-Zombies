@@ -3,11 +3,8 @@ from datetime import datetime, timedelta, timezone
 import jwt
 from jwt.exceptions import InvalidTokenError
 
+from app.domain.exceptions import TokenInvalido
 from app.domain.ports.salida import EmisorTokenPort
-
-
-class TokenInvalido(Exception):
-    pass
 
 
 class JwtTokenService(EmisorTokenPort):
@@ -25,13 +22,14 @@ class JwtTokenService(EmisorTokenPort):
             }
         )
 
-    def emitir_dispositivo(self, dispositivo_id, planta_id):
+    def emitir_dispositivo(self, dispositivo_id, planta_id, version_token=0):
         return self._emitir(
             {
                 "sub": dispositivo_id,
                 "tipo": "dispositivo",
                 "scope": ["lecturas:reportar"],
                 "planta_id": planta_id,
+                "ver": int(version_token),
             },
             duracion=self.duracion_dispositivo,
         )

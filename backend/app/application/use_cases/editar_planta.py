@@ -31,6 +31,7 @@ class EditarPlanta:
             especie=nueva_especie,
             propietario_id=planta.propietario_id,
             dispositivo_id=planta.dispositivo_id,
+            version_token=planta.version_token,
         )
         self.plantas.actualizar(planta_actualizada)
         return planta_actualizada

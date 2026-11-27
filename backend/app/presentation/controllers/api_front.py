@@ -4,10 +4,11 @@ from flask import Blueprint, current_app, g, jsonify, request
 
 from app.domain.entities.especie import Especie
 from app.domain.entities.lectura import Lectura, OrigenLectura
-from app.domain.exceptions import DatoInvalido
+from app.domain.exceptions import AccesoDenegado, DatoInvalido
 from app.presentation.controllers.socket_controller import (
     emitir_actividad,
     emitir_lectura,
+    emitir_planta_asignada,
 )
 from app.presentation.security import requiere_usuario
 from app.presentation.serializers import diagnostico_a_json, lectura_a_json
@@ -80,10 +81,20 @@ def crear_planta():
     nombre = data.get("nombre")
     if not isinstance(nombre, str) or not nombre.strip():
         raise DatoInvalido("NOMBRE_DE_PLANTA_INVALIDO")
-    planta, token_dispositivo = _servicios()["crear_planta"].ejecutar(
+    planta, token_dispositivo, device_key = _servicios()["crear_planta"].ejecutar(
         g.usuario_id,
         nombre,
         data.get("especie", ""),
+    )
+    emitir_planta_asignada(
+        {
+            "planta_id": planta.id,
+            "nombre": planta.nombre,
+            "dispositivo_id": planta.dispositivo_id,
+            "token_dispositivo": token_dispositivo,
+            "device_key": device_key,
+            "especie": planta.especie.nombre,
+        }
     )
     return jsonify(
         {
@@ -92,6 +103,7 @@ def crear_planta():
             "especie": planta.especie.nombre,
             "dispositivo_id": planta.dispositivo_id,
             "token_dispositivo": token_dispositivo,
+            "device_key": device_key,
         }
     ), 201
 
@@ -108,6 +120,7 @@ def listar_plantas():
                     "nombre": planta.nombre,
                     "especie": planta.especie.nombre,
                     "dispositivo_id": planta.dispositivo_id,
+                    "es_propietario": planta.propietario_id == g.usuario_id,
                 }
                 for planta in plantas
             ]
@@ -174,6 +187,17 @@ def consultar_credenciales_planta(planta_id):
     return jsonify(credenciales)
 
 
+@api_front_bp.post("/plantas/<planta_id>/credenciales/rotar")
+@requiere_usuario
+def rotar_credenciales_planta(planta_id):
+    credenciales = _servicios()["obtener_credenciales_planta"].ejecutar(
+        planta_id,
+        g.usuario_id,
+        rotar=True,
+    )
+    return jsonify(credenciales)
+
+
 @api_front_bp.put("/plantas/<planta_id>")
 @requiere_usuario
 def editar_planta(planta_id):
@@ -211,7 +235,14 @@ def listar_colaboradores(planta_id):
         planta_id,
         g.usuario_id,
     )
-    return jsonify({"colaboradores": equipo})
+    try:
+        pendientes = _servicios()["listar_invitaciones_planta"].ejecutar(
+            planta_id,
+            g.usuario_id,
+        )
+    except AccesoDenegado:
+        pendientes = []
+    return jsonify({"colaboradores": equipo, "invitaciones": pendientes})
 
 
 @api_front_bp.post("/plantas/<planta_id>/colaboradores")
@@ -227,6 +258,33 @@ def invitar_colaborador(planta_id):
         email,
     )
     return jsonify(colab), 201
+
+
+@api_front_bp.get("/invitaciones")
+@requiere_usuario
+def listar_invitaciones():
+    invitaciones = _servicios()["listar_invitaciones"].ejecutar(g.usuario_id)
+    return jsonify({"invitaciones": invitaciones})
+
+
+@api_front_bp.post("/invitaciones/<planta_id>/aceptar")
+@requiere_usuario
+def aceptar_invitacion(planta_id):
+    resultado = _servicios()["aceptar_invitacion"].ejecutar(
+        planta_id,
+        g.usuario_id,
+    )
+    return jsonify(resultado)
+
+
+@api_front_bp.post("/invitaciones/<planta_id>/rechazar")
+@requiere_usuario
+def rechazar_invitacion(planta_id):
+    resultado = _servicios()["rechazar_invitacion"].ejecutar(
+        planta_id,
+        g.usuario_id,
+    )
+    return jsonify(resultado)
 
 
 @api_front_bp.get("/plantas/<planta_id>/actividades")

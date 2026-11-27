@@ -95,6 +95,31 @@ def test_cuidado_compartido_y_actividades(entorno):
         json={"email": "amigo@example.com"},
     )
     assert res_inv.status_code == 201
+    assert res_inv.get_json()["estado"] == "PENDIENTE"
+
+    # La invitación no agrega al amigo al equipo hasta que la acepte
+    res_eq = cliente.get(
+        f"/api/v1/plantas/{planta['id']}/colaboradores",
+        headers={"Authorization": f"Bearer {usr1['token']}"},
+    )
+    assert res_eq.status_code == 200
+    datos_eq = res_eq.get_json()
+    assert len(datos_eq["colaboradores"]) == 1
+    assert len(datos_eq["invitaciones"]) == 1
+
+    res_pendientes = cliente.get(
+        "/api/v1/invitaciones",
+        headers={"Authorization": f"Bearer {usr2['token']}"},
+    )
+    assert res_pendientes.status_code == 200
+    assert res_pendientes.get_json()["invitaciones"][0]["planta_id"] == planta["id"]
+
+    res_aceptar = cliente.post(
+        f"/api/v1/invitaciones/{planta['id']}/aceptar",
+        headers={"Authorization": f"Bearer {usr2['token']}"},
+    )
+    assert res_aceptar.status_code == 200
+    assert res_aceptar.get_json()["estado"] == "ACEPTADA"
 
     # Listar equipo
     res_eq = cliente.get(
@@ -102,8 +127,9 @@ def test_cuidado_compartido_y_actividades(entorno):
         headers={"Authorization": f"Bearer {usr1['token']}"},
     )
     assert res_eq.status_code == 200
-    colaboradores = res_eq.get_json()["colaboradores"]
-    assert len(colaboradores) == 2
+    datos_eq = res_eq.get_json()
+    assert len(datos_eq["colaboradores"]) == 2
+    assert datos_eq["invitaciones"] == []
 
     # Amigo registra actividad
     res_act = cliente.post(

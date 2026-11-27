@@ -20,14 +20,96 @@ class InvitarColaborador:
             raise RecursoNoEncontrado("USUARIO_NO_ENCONTRADO")
         if colaborador.id == usuario_id:
             raise DatoInvalido("NO_PUEDES_INVITARTE_A_TI_MISMO")
+        if self.colaboradores.es_colaborador(planta_id, colaborador.id):
+            raise DatoInvalido("YA_ES_COLABORADOR")
 
-        self.colaboradores.agregar_colaborador(planta_id, colaborador.id, rol="CUIDADOR")
+        self.colaboradores.crear_invitacion(
+            planta_id,
+            colaborador.id,
+            usuario_id,
+            "CUIDADOR",
+            datetime.now(timezone.utc).isoformat(),
+        )
         return {
             "planta_id": planta_id,
             "usuario_id": colaborador.id,
             "email": colaborador.email,
             "rol": "CUIDADOR",
+            "estado": "PENDIENTE",
         }
+
+
+class _InvitacionPendienteMixin:
+    def _invitacion_pendiente(self, planta_id, usuario_id):
+        invitacion = self.colaboradores.obtener_invitacion(planta_id, usuario_id)
+        if invitacion is None or invitacion["estado"] != "PENDIENTE":
+            raise RecursoNoEncontrado("INVITACION_NO_ENCONTRADA")
+        return invitacion
+
+
+class AceptarInvitacion(_InvitacionPendienteMixin):
+    def __init__(self, plantas, colaboradores):
+        self.plantas = plantas
+        self.colaboradores = colaboradores
+
+    def ejecutar(self, planta_id, usuario_id: UsuarioId):
+        invitacion = self._invitacion_pendiente(planta_id, usuario_id)
+        planta = self.plantas.obtener(planta_id)
+        if planta is None:
+            raise RecursoNoEncontrado("PLANTA_NO_ENCONTRADA")
+
+        self.colaboradores.agregar_colaborador(
+            planta_id,
+            usuario_id,
+            rol=invitacion.get("rol", "CUIDADOR"),
+        )
+        self.colaboradores.responder_invitacion(
+            planta_id,
+            usuario_id,
+            "ACEPTADA",
+            datetime.now(timezone.utc).isoformat(),
+        )
+        return {
+            "planta_id": planta_id,
+            "nombre": planta.nombre,
+            "estado": "ACEPTADA",
+        }
+
+
+class RechazarInvitacion(_InvitacionPendienteMixin):
+    def __init__(self, colaboradores):
+        self.colaboradores = colaboradores
+
+    def ejecutar(self, planta_id, usuario_id: UsuarioId):
+        self._invitacion_pendiente(planta_id, usuario_id)
+        self.colaboradores.responder_invitacion(
+            planta_id,
+            usuario_id,
+            "RECHAZADA",
+            datetime.now(timezone.utc).isoformat(),
+        )
+        return {"planta_id": planta_id, "estado": "RECHAZADA"}
+
+
+class ListarInvitaciones:
+    def __init__(self, colaboradores):
+        self.colaboradores = colaboradores
+
+    def ejecutar(self, usuario_id: UsuarioId):
+        return self.colaboradores.listar_invitaciones_usuario(usuario_id)
+
+
+class ListarInvitacionesPlanta:
+    def __init__(self, plantas, colaboradores):
+        self.plantas = plantas
+        self.colaboradores = colaboradores
+
+    def ejecutar(self, planta_id, usuario_id: UsuarioId):
+        planta = self.plantas.obtener(planta_id)
+        if planta is None:
+            raise RecursoNoEncontrado("PLANTA_NO_ENCONTRADA")
+        planta.asegurar_propietario(usuario_id)
+        return self.colaboradores.listar_invitaciones_planta(planta_id)
 
 
 class ListarEquipoCuidado:

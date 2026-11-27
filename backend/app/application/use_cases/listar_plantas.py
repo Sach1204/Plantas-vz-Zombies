@@ -7,4 +7,4 @@ class ListarPlantas(ListarPlantasPort):
         self.plantas = plantas
 
     def ejecutar(self, usuario_id: UsuarioId):
-        return self.plantas.listar_por_usuario(usuario_id)
+        return self.plantas.listar_visibles_por_usuario(usuario_id)

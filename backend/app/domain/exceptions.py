@@ -20,3 +20,7 @@ class RecursoNoEncontrado(DominioError):
 
 class DispositivoNoAutorizado(DominioError):
     pass
+
+
+class TokenInvalido(Exception):
+    pass

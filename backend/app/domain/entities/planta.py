@@ -12,6 +12,8 @@ class Planta:
     especie: Especie
     propietario_id: UsuarioId
     dispositivo_id: str
+    version_token: int = 0
+    device_key_hash: str = ""
 
     def __post_init__(self):
         if (
@@ -19,6 +21,9 @@ class Planta:
             or not isinstance(self.id, str)
             or not isinstance(self.propietario_id, str)
             or not isinstance(self.dispositivo_id, str)
+            or not isinstance(self.version_token, int)
+            or self.version_token < 0
+            or not isinstance(self.device_key_hash, str)
             or not all((self.id, self.nombre.strip(), self.propietario_id, self.dispositivo_id))
         ):
             raise DatoInvalido("PLANTA_INVALIDA")

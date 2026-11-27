@@ -44,6 +44,7 @@ def test_crear_planta_actualiza_config_h_conservando_el_resto(tmp_path):
     contenido = ruta.read_text(encoding="utf-8")
     assert f'#define DEVICE_ID    "{planta["dispositivo_id"]}"' in contenido
     assert f'#define DEVICE_TOKEN "{planta["token_dispositivo"]}"' in contenido
+    assert f'"{planta["device_key"]}"' in contenido
     assert '#define ESPECIE      "suculenta"' in contenido
     assert "#define INTERVALO_SEGUNDOS 7" in contenido
     assert "id-anterior" not in contenido

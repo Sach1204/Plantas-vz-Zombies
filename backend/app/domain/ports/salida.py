@@ -41,7 +41,19 @@ class PlantasPort(ABC):
         raise NotImplementedError
 
     @abstractmethod
+    def listar_visibles_por_usuario(self, usuario_id: UsuarioId):
+        raise NotImplementedError
+
+    @abstractmethod
     def obtener_por_dispositivo(self, dispositivo_id):
+        raise NotImplementedError
+
+    @abstractmethod
+    def ultima_por_usuario(self, usuario_id: UsuarioId):
+        raise NotImplementedError
+
+    @abstractmethod
+    def actualizar_device_key(self, planta_id, device_key_hash):
         raise NotImplementedError
 
     @abstractmethod
@@ -50,6 +62,10 @@ class PlantasPort(ABC):
 
     @abstractmethod
     def eliminar(self, planta_id):
+        raise NotImplementedError
+
+    @abstractmethod
+    def incrementar_version_token(self, planta_id):
         raise NotImplementedError
 
 
@@ -85,6 +101,26 @@ class ColaboradoresPort(ABC):
         raise NotImplementedError
 
     @abstractmethod
+    def crear_invitacion(self, planta_id, usuario_id: UsuarioId, invitado_por: UsuarioId, rol, creado_en):
+        raise NotImplementedError
+
+    @abstractmethod
+    def obtener_invitacion(self, planta_id, usuario_id: UsuarioId):
+        raise NotImplementedError
+
+    @abstractmethod
+    def listar_invitaciones_usuario(self, usuario_id: UsuarioId):
+        raise NotImplementedError
+
+    @abstractmethod
+    def listar_invitaciones_planta(self, planta_id):
+        raise NotImplementedError
+
+    @abstractmethod
+    def responder_invitacion(self, planta_id, usuario_id: UsuarioId, estado, respondida_en):
+        raise NotImplementedError
+
+    @abstractmethod
     def registrar_actividad(self, planta_id, usuario_id: UsuarioId, accion, marca_temporal):
         raise NotImplementedError
 
@@ -99,7 +135,11 @@ class EmisorTokenPort(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    def emitir_dispositivo(self, dispositivo_id, planta_id):
+    def emitir_dispositivo(self, dispositivo_id, planta_id, version_token=0):
+        raise NotImplementedError
+
+    @abstractmethod
+    def verificar(self, token, tipo):
         raise NotImplementedError
 
 

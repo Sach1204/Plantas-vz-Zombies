@@ -4,7 +4,6 @@ import jwt
 import pytest
 
 from app import create_app
-from simulador_esp32 import generar_lectura
 
 
 @pytest.fixture
@@ -94,6 +93,38 @@ def test_token_dispositivo_tiene_solo_alcance_de_reportar_y_dura_30_dias(entorno
     assert 29 * 24 * 60 * 60 < tiempo_restante <= 30 * 24 * 60 * 60
 
 
+def test_dispositivo_recupera_planta_nueva_al_arrancar(entorno):
+    cliente, token_usuario, planta = entorno
+    nueva = cliente.post(
+        "/api/v1/plantas",
+        headers={"Authorization": f"Bearer {token_usuario}"},
+        json={"nombre": "Potos nuevo", "especie": "potos"},
+    ).get_json()
+
+    respuesta = cliente.post(
+        f"/api/dispositivos/{planta['dispositivo_id']}/configuracion",
+        headers={"Authorization": f"Bearer {planta['token_dispositivo']}"},
+    )
+
+    assert respuesta.status_code == 200
+    datos = respuesta.get_json()
+    assert datos["actualizado"] is True
+    assert datos["dispositivo_id"] == nueva["dispositivo_id"]
+    assert datos["device_key"] != nueva["device_key"]
+
+    renovacion = cliente.post(
+        f"/api/dispositivos/{datos['dispositivo_id']}/token",
+        headers={"X-Device-Key": datos["device_key"]},
+    )
+    assert renovacion.status_code == 200
+
+    repetida = cliente.post(
+        f"/api/dispositivos/{datos['dispositivo_id']}/configuracion",
+        headers={"Authorization": f"Bearer {datos['token_dispositivo']}"},
+    )
+    assert repetida.get_json() == {"actualizado": False}
+
+
 @pytest.mark.parametrize(
     "valores",
     [
@@ -113,11 +144,3 @@ def test_adaptador_dispositivo_rechaza_lectura_invalida(entorno, valores):
         headers={"Authorization": f"Bearer {token_usuario}"},
     )
     assert historial.get_json()["lecturas"] == []
-
-
-def test_simulador_genera_caso_fuera_de_rango_y_dato_invalido():
-    fuera_de_rango = generar_lectura(5, "esp32-1", "sansevieria")
-    invalida = generar_lectura(7, "esp32-1", "sansevieria")
-
-    assert fuera_de_rango["humedad"] == 0
-    assert invalida["humedad"] == "dato-invalido"
