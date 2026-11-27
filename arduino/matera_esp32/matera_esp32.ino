@@ -66,6 +66,12 @@ unsigned long ultimoDescubrimiento = 0;
 
 void iniciarProvisioning();
 void configurarWebSocket();
+void guardarIdentidad(
+  const String& id,
+  const String& token,
+  const String& clave,
+  const String& especie
+);
 bool renovarToken();
 bool descubrirBackend();
 bool asegurarBackend();
@@ -244,6 +250,14 @@ void cargarConfiguracion() {
   backendGuardado = prefs.getString("backend", BACKEND_BASE_URL);
   bool configurada = prefs.getBool("provisioned", false);
   prefs.end();
+
+  // El backend reescribe config.h al crear una planta o al consultar credenciales.
+  // Si la NVS quedó con una identidad anterior (planta borrada, cambio de
+  // dispositivo), la identidad compilada manda: se guarda sin tocar WiFi ni URL.
+  if (String(DEVICE_ID).length() > 0 && deviceIdGuardado != String(DEVICE_ID)) {
+    Serial.println(F("[Config] Identidad del config.h adoptada (NVS desactualizada)."));
+    guardarIdentidad(DEVICE_ID, DEVICE_TOKEN, DEVICE_KEY, ESPECIE);
+  }
 
   if (!configurada) {
     iniciarProvisioning();
@@ -567,7 +581,13 @@ void procesarErrorToken(const String& error) {
       return;
     }
   }
-  mostrarTexto("TOKEN REVOCADO", error, "Revisa DEVICE_KEY");
+  Serial.printf(
+    "[WS] No pude renovar (%s). Device NVS=%s config.h=%s\n",
+    error.c_str(),
+    deviceIdGuardado.c_str(),
+    DEVICE_ID
+  );
+  mostrarTexto("TOKEN REVOCADO", error, "Regraba firmware");
 }
 
 void procesarAckWebSocket(const String& mensaje) {

@@ -72,8 +72,12 @@ Si estaba apagada, **también se actualiza sola al encender**: con el token que 
 NVS llama a `POST /api/dispositivos/{id}/configuracion`; el backend busca la planta más
 reciente de ese usuario, le genera una clave nueva y devuelve la identidad completa. La placa
 la guarda en NVS y se reconecta. No hace falta volver a grabar `config.h` por cada planta:
-ese archivo queda solo como respaldo para la primera programación. Sí hay que grabar el
-firmware actualizado **una sola vez** para incluir esta sincronización.
+ese archivo queda como respaldo y como **identidad de autoridad**: al arrancar, si la NVS
+tiene un dispositivo distinto al de `config.h`, la placa adopta el compilado sin borrar WiFi
+ni URL. Por eso, si borraste una planta o quieres mover la ESP32 a otra, abre
+«Credenciales ESP32» en la planta deseada (el backend reescribe `config.h` y regenera la
+clave) y vuelve a grabar el firmware. Sí hay que grabar el firmware actualizado **una sola
+vez** para incluir esta sincronización.
 
 La gamificación se basa solo en rachas: **100 pts por cada día saludable consecutivo** y
 **100 pts al pasar de `CRITICO` a `SALUDABLE`**. Los estados `EN_RIESGO` no suman ni rompen la

@@ -47,6 +47,17 @@ class EscritorConfiguracionDispositivo:
     def __init__(self, ruta):
         self.ruta = Path(ruta) if ruta else None
 
+    def dispositivo_actual(self):
+        """ID de dispositivo que tiene hoy el ``config.h`` (o ``None``)."""
+        if self.ruta is None:
+            return None
+        try:
+            contenido = self.ruta.read_text(encoding="utf-8")
+        except OSError:
+            return None
+        encontrado = re.search(r'#define\s+DEVICE_ID\s+"([^"]*)"', contenido)
+        return encontrado.group(1) if encontrado else None
+
     def escribir(self, planta, token_dispositivo, device_key=None):
         if self.ruta is None:
             return

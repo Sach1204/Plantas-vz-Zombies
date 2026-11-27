@@ -1,3 +1,6 @@
+from hashlib import sha256
+import sqlite3
+
 from app import create_app
 
 
@@ -69,6 +72,43 @@ def test_consultar_credenciales_vuelve_a_actualizar_config_h(tmp_path):
     assert credenciales["dispositivo_id"] in contenido
     assert credenciales["token_dispositivo"] in contenido
     assert "otra-cosa" not in contenido
+
+
+def test_consultar_credenciales_de_otra_planta_regenera_la_clave(tmp_path):
+    ruta = tmp_path / "config.h"
+    cliente = _cliente(tmp_path, {"DEVICE_CONFIG_PATH": str(ruta)})
+    usuario, planta_a = _registrar_y_crear_planta(cliente)
+    planta_b = cliente.post(
+        "/api/v1/plantas",
+        headers={"Authorization": f"Bearer {usuario['token']}"},
+        json={"nombre": "Otra", "especie": "potos"},
+    ).get_json()
+
+    # Simula una NVS/config.h que quedaron apuntando a la planta anterior.
+    contenido = ruta.read_text(encoding="utf-8")
+    ruta.write_text(
+        contenido.replace(planta_b["dispositivo_id"], planta_a["dispositivo_id"]),
+        encoding="utf-8",
+    )
+    assert planta_a["dispositivo_id"] in ruta.read_text(encoding="utf-8")
+
+    respuesta = cliente.get(
+        f"/api/v1/plantas/{planta_b['id']}/credenciales",
+        headers={"Authorization": f"Bearer {usuario['token']}"},
+    )
+    assert respuesta.status_code == 200
+    credenciales = respuesta.get_json()
+
+    contenido = ruta.read_text(encoding="utf-8")
+    assert planta_b["dispositivo_id"] in contenido
+    assert credenciales["device_key"] in contenido
+    assert credenciales["version_token"] == 1
+
+    base = sqlite3.connect(str(tmp_path / "matera.sqlite3"))
+    guardado = base.execute(
+        "SELECT device_key_hash FROM plantas WHERE id = ?", (planta_b["id"],)
+    ).fetchone()[0]
+    assert guardado == sha256(credenciales["device_key"].encode("utf-8")).hexdigest()
 
 
 def test_secreto_jwt_se_persiste_entre_arranques(tmp_path):
