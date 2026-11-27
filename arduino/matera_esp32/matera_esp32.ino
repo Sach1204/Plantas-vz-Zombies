@@ -75,11 +75,12 @@ void escanearI2C() {
 
 void revisarComandosSerie() {
   if (Serial.available() == 0) return;
-  String comando = Serial.readStringUntil('\n');
-  comando.trim();
+  String linea = Serial.readStringUntil('\n');
+  linea.trim();
+  String comando = linea;
   comando.toUpperCase();
   Serial.print(F("[CMD] Recibido: "));
-  Serial.println(comando);
+  Serial.println(linea);
   if (comando == "QR" || comando == "RESET") {
     Serial.println(F("[CMD] Borrando WiFi guardado; reiniciando en modo QR..."));
     prefs.begin("matera", false);
@@ -96,8 +97,26 @@ void revisarComandosSerie() {
       deviceIdGuardado.c_str(),
       wsConectado ? "OK" : "NO"
     );
+  } else if (comando.startsWith("BACKEND ") || comando.startsWith("IP ")) {
+    int espacio = linea.indexOf(' ');
+    String url = espacio > 0 ? linea.substring(espacio + 1) : "";
+    url.trim();
+    while (url.endsWith("/")) url.remove(url.length() - 1);
+    if (url.length() == 0) {
+      Serial.println(F("[CMD] Uso: BACKEND http://IP:5000"));
+      return;
+    }
+    if (!url.startsWith("http://") && !url.startsWith("https://")) url = "http://" + url;
+    prefs.begin("matera", false);
+    prefs.putString("backend", url);
+    prefs.end();
+    backendGuardado = url;
+    Serial.printf("[CMD] Backend guardado: %s\n", url.c_str());
+    Serial.println(F("[CMD] Reiniciando con la nueva IP..."));
+    delay(500);
+    ESP.restart();
   } else {
-    Serial.println(F("[CMD] Usa QR, RESET o ESTADO."));
+    Serial.println(F("[CMD] Usa QR, RESET, ESTADO o BACKEND http://IP:5000."));
   }
 }
 
@@ -705,7 +724,7 @@ void enviarLectura(float humedad, float luz, float temperatura, int infrarrojo) 
 
 void setup() {
   Serial.begin(115200);
-  Serial.println(F("[CMD] Escribe QR para ver el portal WiFi | ESTADO para diagnosticar."));
+  Serial.println(F("[CMD] QR: portal WiFi | ESTADO: diagnóstico | BACKEND http://IP:5000: cambiar IP"));
   iniciarOled();
 
   pinMode(PIN_IR, INPUT_PULLUP);
