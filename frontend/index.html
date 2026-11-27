@@ -96,7 +96,8 @@
           <button class="nav-link" data-view-link="plants" type="button"><span>♧</span>Mis plantas <span id="nav-plant-count" class="nav-count">0</span></button>
           <button class="nav-link" data-view-link="alerts" type="button"><span>♧</span>Alertas <span id="nav-alert-count" class="nav-count alert-count hidden">0</span></button>
           <button class="nav-link" data-view-link="history" type="button"><span>◷</span>Historial</button>
-          <button class="nav-link" data-view-link="shared" type="button"><span>♧</span>Cuidado compartido</button>
+          <button class="nav-link" data-view-link="shared" type="button"><span>♧</span>Cuidado compartido <span id="nav-shared-invite-count" class="nav-count invite-count hidden">0</span></button>
+          <button class="nav-link" data-view-link="shop" type="button"><span>✿</span>Tienda de aspecto</button>
         </nav>
         <div class="garden-label nav-spacer">PREFERENCIAS</div>
         <nav class="side-nav">
@@ -133,7 +134,7 @@
           <p id="global-error" class="form-message global-error hidden" role="alert"></p>
           <section class="view is-visible" data-view="dashboard">
             <div class="page-heading dashboard-title-row">
-                <div><span id="today-date" class="eyebrow"></span><h1>Panel del Jardín <span class="heading-sparkle">✳</span></h1><p class="page-subtitle">¡Hola, <strong id="greeting-name">Jardinero</strong>! Así está creciendo tu jardín.</p></div>
+                <div><span id="today-date" class="eyebrow"></span><h1>Panel del Jardín <span class="heading-sparkle">✳</span></h1><p class="page-subtitle">¡Hola, <strong id="greeting-name">Jardinero</strong>! Así está creciendo tu jardín.</p><span id="garden-level" class="level-chip">Nivel 1 · 0 pts</span></div>
               <button class="button button-primary add-plant-button" data-action="open-add-plant" type="button"><span>＋</span> Agregar planta</button>
             </div>
             <div class="garden-banner">
@@ -196,7 +197,11 @@
           </section>
 
           <section class="view" data-view="shared">
-            <div class="page-heading"><div><span class="eyebrow">CUIDADO EN EQUIPO</span><h1>Cuidado compartido</h1><p class="page-subtitle">Invita a alguien a cuidar tu planta contigo.</p></div><button class="button button-primary" data-action="invite-collaborator" type="button">＋ Invitar a alguien</button></div>
+            <div class="page-heading"><div><span class="eyebrow">CUIDADO EN EQUIPO</span><h1>Cuidado compartido</h1><p class="page-subtitle">Invita a alguien a cuidar tu planta o responde las invitaciones que recibas.</p></div><button class="button button-primary" data-action="invite-collaborator" type="button">＋ Invitar a alguien</button></div>
+            <section id="invitations-card" class="surface invitations-card hidden">
+              <div class="section-heading compact"><div><span class="eyebrow">INVITACIONES RECIBIDAS</span><h2>Te han invitado a cuidar una planta</h2></div><span id="invitations-count" class="count-pill">0</span></div>
+              <div id="invitations-list" class="invitations-list"></div>
+            </section>
             <div class="shared-context surface"><span id="shared-plant-art" class="shared-plant-art">🪴</span><div><span class="eyebrow">PLANTA SELECCIONADA</span><h2 id="shared-plant-name">Elige una planta</h2><p id="shared-plant-species" class="muted"></p></div><select id="shared-plant-select" aria-label="Selecciona una planta"></select></div>
             <div class="shared-grid">
               <section class="surface members-card">
@@ -224,6 +229,13 @@
             <div id="alerts-list" class="alerts-list"></div><div id="alerts-empty" class="empty-state hidden"><span class="empty-illustration">🌼</span><h3>Todo tranquilo por aquí</h3><p>Cuando haya novedades, te avisaremos.</p></div>
           </section>
 
+          <section class="view" data-view="shop">
+            <div class="page-heading"><div><span class="eyebrow">TU JARDÍN CON ESTILO</span><h1>Tienda de aspecto <span class="heading-sparkle">✳</span></h1><p class="page-subtitle">Gana puntos cuidando tus plantas y cámbiales el aspecto.</p><span id="shop-puntos" class="level-chip">0 pts disponibles</span></div></div>
+            <div id="shop-empty" class="empty-state hidden"><span class="empty-illustration">🪴</span><h3>Aún no hay plantas</h3><p>Agrega una planta para empezar a ganar puntos.</p></div>
+            <section class="surface shop-panel"><div class="section-heading compact"><div><span class="eyebrow">RACHA ACTUAL</span><h2 id="shop-plant-name">Elige una planta</h2></div></div><div class="shop-summary"><div><span>Días consecutivos</span><strong id="shop-racha">0 días</strong></div><div><span>Insignia</span><strong id="shop-badge">Aún sin insignia</strong></div></div><p class="muted">Ganas 100 pts por cada día saludable consecutivo y 100 pts al recuperar una planta de CRITICO a SALUDABLE. Cuatro días seguidos en CRITICO reinician la racha.</p></section>
+            <section class="surface shop-section"><div class="section-heading compact"><div><span class="eyebrow">COSMÉTICOS</span><h2>Cambia cómo se ve</h2></div></div><div id="shop-items" class="shop-grid"></div></section>
+          </section>
+
           <section class="view" data-view="settings">
             <div class="page-heading"><div><span class="eyebrow">TU CUENTA Y TU JARDÍN</span><h1>Configuración</h1><p class="page-subtitle">Administra tu perfil y preferencias.</p></div></div>
             <section class="surface settings-card"><div class="section-heading compact"><div><span class="eyebrow">PERFIL</span><h2>Tu cuenta</h2></div></div><div class="settings-profile"><span class="avatar avatar-large">J</span><div><strong id="settings-email"></strong><p>Cuenta de jardinero</p></div></div><div class="aside-divider"></div><div class="plant-info-row"><span>Frecuencia de actualización</span><strong>Cada 5 segundos</strong></div><div class="plant-info-row"><span>Plantas en tu jardín</span><strong id="settings-plant-count">0</strong></div><div class="aside-divider"></div><button id="logout-button" class="button button-danger" type="button">Cerrar sesión</button></section>
@@ -238,8 +250,8 @@
         <button class="modal-close" data-action="close-modal" type="button" aria-label="Cerrar">×</button>
         <div class="modal-stepper"><span class="step is-current" data-step-indicator="1">1</span><i></i><span class="step" data-step-indicator="2">2</span><i></i><span class="step" data-step-indicator="3">3</span></div>
         <div class="modal-step" data-step="1"><span class="eyebrow">NUEVA COMPAÑERA</span><h2>Agregar planta</h2><p>Cuéntanos un poquito sobre tu planta.</p><label class="field" for="new-plant-name">Nombre de tu planta<input id="new-plant-name" required maxlength="80" placeholder="Ej. Potos de la sala" /></label><label class="field" for="new-plant-species">Especie<select id="new-plant-species" required></select></label><button id="plant-next" class="button button-primary button-wide" type="button">Continuar <span>→</span></button></div>
-        <div class="modal-step hidden" data-step="2"><span class="eyebrow">PASO 2 · CONECTA TU SENSOR</span><h2>Vincular sensor ESP32</h2><p>Las credenciales ya se guardaron automáticamente en <code>esp32/include/config.h</code>. Solo recompila y ejecuta Wokwi.</p><div id="new-plant-credentials" class="credentials-panel hidden"><span class="eyebrow">ID DEL DISPOSITIVO</span><code id="new-device-id"></code><span class="eyebrow">TOKEN DEL DISPOSITIVO</span><code id="new-device-token"></code><button id="copy-new-token" class="button button-secondary button-wide" type="button">Copiar token</button></div><div class="waiting-sensor"><span class="pulse-dot"></span><span id="sensor-waiting-label">Preparando el dispositivo…</span></div><button id="plant-finish" class="button button-primary button-wide" type="button">Continuar con valores manuales</button></div>
-        <div class="modal-step hidden" data-step="3"><span class="success-plant">✓</span><span class="eyebrow">TU JARDÍN CRECE</span><h2>¡Planta agregada!</h2><p id="plant-created-name"></p><p id="first-reading-status" class="muted">Cuando el sensor envíe su primera lectura, aparecerá automáticamente.</p><button id="plant-done" class="button button-primary button-wide" type="button">Ver mi planta <span>→</span></button></div>
+        <div class="modal-step hidden" data-step="2"><span class="eyebrow">PASO 2 · CONECTA TU SENSOR</span><h2>Vincular sensor ESP32</h2><p>Enciende la ESP32: la OLED mostrará un QR. Escanéalo con el celular, elige tu WiFi en el portal y guarda. La placa se conectará sola al backend.</p><button id="provision-from-add" class="button button-primary button-wide" type="button">📱 Ver pasos de conexión</button><button id="plant-finish" class="button button-secondary button-wide" type="button">Continuar con valores manuales</button></div>
+        <div class="modal-step hidden" data-step="3"><span class="success-plant">✓</span><span class="eyebrow">TU JARDÍN CRECE</span><h2>¡Planta agregada!</h2><p id="plant-created-name"></p><p id="first-reading-status" class="muted">Si la ESP32 está conectada recibe la planta al instante; si estaba apagada, la recibe al encender y envía su primera lectura en segundos.</p><button id="plant-done" class="button button-primary button-wide" type="button">Ver mi planta <span>→</span></button></div>
       </form>
     </dialog>
 
@@ -249,9 +261,9 @@
       <div class="modal-card">
         <button class="modal-close" data-action="close-modal" type="button" aria-label="Cerrar">×</button>
         <span class="notice-icon">🔑</span>
-        <span class="eyebrow">CONEXIÓN ESP32 / WOKWI</span>
-        <h2 id="cred-plant-title">Credenciales de la Planta</h2>
-        <p>Estos datos ya fueron escritos en <code>esp32/include/config.h</code>. Recompila el firmware y ejecuta Wokwi para enviar lecturas en tiempo real.</p>
+        <span class="eyebrow">CONEXIÓN ESP32</span>
+        <h2 id="cred-plant-title">Dispositivo de la Planta</h2>
+        <p>La ESP32 obtiene su token automáticamente del backend. Solo necesitas escanear el QR que muestra su pantalla OLED.</p>
         <div class="credentials-panel">
           <div class="credential-block">
             <span class="eyebrow">ID DEL DISPOSITIVO</span>
@@ -260,22 +272,28 @@
             </div>
             <button id="copy-cred-id" class="button button-secondary button-wide" type="button">Copiar ID de Dispositivo</button>
           </div>
-          
+        </div>
+        <button id="open-provisioning" class="button button-primary button-wide" type="button">📱 Ver pasos de conexión</button>
+      </div>
+    </dialog>
+
+    <dialog id="provisioning-dialog" class="modal-dialog">
+      <div class="modal-card">
+        <button class="modal-close" data-action="close-modal" type="button" aria-label="Cerrar">×</button>
+        <span class="eyebrow">APROVISIONAMIENTO OLED</span>
+        <h2>Conecta tu ESP32</h2>
+        <div class="credentials-panel">
           <div class="credential-block">
-            <span class="eyebrow">TOKEN JWT DEL DISPOSITIVO</span>
-            <div class="credential-code-wrap credential-code-wrap--scroll">
-              <code id="cred-device-token"></code>
-            </div>
-            <button id="copy-cred-token" class="button button-secondary button-wide" type="button">Copiar Token JWT</button>
+            <span class="eyebrow">1 · ESCANEA EL QR DE LA OLED</span>
+            <p>La ESP32 enciende un punto de acceso `MATERA-XXXXXX` y muestra su QR en la pantalla OLED. Escanéalo con la cámara del celular para unirte a esa red.</p>
           </div>
-          
-          <div class="aside-divider"></div>
           <div class="credential-block">
-            <span class="eyebrow">YA ESCRITO EN esp32/include/config.h</span>
-            <div class="credential-code-wrap credential-code-wrap--pre">
-              <pre><code id="cred-config-snippet"></code></pre>
-            </div>
-            <button id="copy-cred-config" class="button button-primary button-wide" type="button">Copiar Bloque (respaldo)</button>
+            <span class="eyebrow">2 · CONFIGURA TU WIFI</span>
+            <p>Se abrirá el portal `http://192.168.4.1/`. Si no se abre, escríbelo en el navegador. Elige tu red WiFi, escribe la contraseña y guarda.</p>
+          </div>
+          <div class="credential-block">
+            <span class="eyebrow">3 · LISTO</span>
+            <p>La ESP32 se reinicia, se conecta a tu WiFi y descarga su token automáticamente. Las lecturas aparecerán en esta aplicación.</p>
           </div>
         </div>
       </div>
@@ -335,7 +353,7 @@
       </form>
     </dialog>
 
-    <nav class="mobile-bottom-nav" aria-label="Navegación móvil"><button class="is-active" data-view-link="dashboard" type="button"><span>⌂</span>Inicio</button><button data-view-link="plants" type="button"><span>♧</span>Plantas</button><button data-view-link="alerts" type="button"><span>♧</span>Alertas</button><button data-view-link="settings" type="button"><span>⚙</span>Ajustes</button></nav>
+    <nav class="mobile-bottom-nav" aria-label="Navegación móvil"><button class="is-active" data-view-link="dashboard" type="button"><span>⌂</span>Inicio</button><button data-view-link="plants" type="button"><span>♧</span>Plantas</button><button data-view-link="shop" type="button"><span>✿</span>Tienda</button><button data-view-link="alerts" type="button"><span>♧</span>Alertas</button><button data-view-link="settings" type="button"><span>⚙</span>Ajustes</button></nav>
     <script src="js/vendor/socket.io.min.js"></script>
     <script src="js/app.js"></script>
   </body>

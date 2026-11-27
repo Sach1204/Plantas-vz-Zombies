@@ -3,6 +3,7 @@ const SOCKET_URL = API_URL.replace(/\/api\/v1\/?$/, '');
 const POLL_INTERVAL_MS = 5000;
 const DISCONNECTED_AFTER_MS = 60_000;
 const ALERTS_STORAGE_KEY = 'materaAlerts';
+const GAME_STORAGE_KEY = 'materaGamificacion';
 
 const authPanel = document.getElementById('auth-panel');
 const appShell = document.getElementById('app-shell');
@@ -16,6 +17,7 @@ const registerTab = document.getElementById('register-tab');
 const addPlantDialog = document.getElementById('add-plant-dialog');
 const noticeDialog = document.getElementById('notice-dialog');
 const credentialsDialog = document.getElementById('credentials-dialog');
+const provisioningDialog = document.getElementById('provisioning-dialog');
 const editPlantDialog = document.getElementById('edit-plant-dialog');
 const inviteDialog = document.getElementById('invite-dialog');
 const resetPasswordDialog = document.getElementById('reset-password-dialog');
@@ -28,6 +30,7 @@ let userEmail = localStorage.getItem('materaEmail') || '';
 let displayName = localStorage.getItem('materaName') || '';
 let authMode = 'login';
 let plants = [];
+let invitaciones = [];
 let species = [];
 let selectedPlantId = '';
 let currentView = 'dashboard';
@@ -41,6 +44,7 @@ let historySource = 'all';
 let historyFilteredReadings = [];
 let unreadAlerts = 0;
 let alerts = readStoredAlerts();
+let gamificacion = readGamificacion();
 let deviceCredentials = null;
 let lastStatuses = new Map();
 let socket;
@@ -70,6 +74,225 @@ function storeAlerts() {
 
 function alertsStorageKey() {
   return `${ALERTS_STORAGE_KEY}:${userEmail.trim().toLocaleLowerCase('es')}`;
+}
+
+const INSIGNIAS_RACHA = [
+  { dias: 30, id: 'LEYENDA', emoji: '🏆', nombre: 'Leyenda' },
+  { dias: 15, id: 'FLOR', emoji: '🌻', nombre: 'Flor' },
+  { dias: 7, id: 'ARBOL', emoji: '🌳', nombre: 'Árbol' },
+  { dias: 3, id: 'HOJA', emoji: '🌿', nombre: 'Hoja' },
+  { dias: 1, id: 'BROTE', emoji: '🌱', nombre: 'Brote' },
+];
+
+const TIENDA_SKINS = [
+  { id: 'brote', emoji: '🌱', nombre: 'Brote', precio: 0 },
+  { id: 'hoja', emoji: '🌿', nombre: 'Hoja fresca', precio: 100 },
+  { id: 'arbol', emoji: '🌳', nombre: 'Árbol fuerte', precio: 250 },
+  { id: 'girasol', emoji: '🌻', nombre: 'Girasol', precio: 400 },
+  { id: 'maceta', emoji: '🪴', nombre: 'Maceta', precio: 600 },
+  { id: 'brillo', emoji: '✨', nombre: 'Toque mágico', precio: 900 },
+  { id: 'cactus', emoji: '🌵', nombre: 'Cactus', precio: 1200 },
+  { id: 'trebol', emoji: '🍀', nombre: 'Trébol', precio: 1600 },
+];
+
+function gameStorageKey() {
+  return `${GAME_STORAGE_KEY}:${userEmail.trim().toLocaleLowerCase('es')}`;
+}
+
+function readGamificacion() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(gameStorageKey()) || '{}');
+    if (!parsed || typeof parsed !== 'object') return {};
+    Object.keys(parsed).forEach((id) => {
+      parsed[id] = normalizarProgreso(parsed[id]);
+    });
+    return parsed;
+  } catch {
+    return {};
+  }
+}
+
+function storeGamificacion() {
+  if (userEmail) {
+    localStorage.setItem(gameStorageKey(), JSON.stringify(gamificacion));
+  }
+}
+
+function fechaLocalISO(fecha = new Date()) {
+  const anio = fecha.getFullYear();
+  const mes = String(fecha.getMonth() + 1).padStart(2, '0');
+  const dia = String(fecha.getDate()).padStart(2, '0');
+  return `${anio}-${mes}-${dia}`;
+}
+
+function normalizarProgreso(entry = {}) {
+  const viejo = Array.isArray(entry.dias);
+  return {
+    puntos: viejo ? 0 : Number(entry.puntos) || 0,
+    ganados: viejo ? 0 : Number(entry.ganados) || 0,
+    gastado: viejo ? 0 : Number(entry.gastado) || 0,
+    dias: viejo || !entry.dias || typeof entry.dias !== 'object' ? {} : { ...entry.dias },
+    premios: Array.isArray(entry.premios) ? [...entry.premios] : [],
+    rescates: Array.isArray(entry.rescates) ? [...entry.rescates] : [],
+    insignias: Array.isArray(entry.insignias) ? [...entry.insignias] : [],
+    skin: entry.skin || 'brote',
+    desbloqueados: Array.isArray(entry.desbloqueados) ? [...entry.desbloqueados] : ['brote'],
+    ultimoEstado: entry.ultimoEstado || null,
+    racha: Number(entry.racha) || 0,
+  };
+}
+
+function peorEstado(actual, nuevo) {
+  const orden = { EN_RIESGO: 1, SALUDABLE: 2, CRITICO: 3 };
+  return (orden[nuevo] || 0) > (orden[actual] || 0) ? nuevo : (actual || nuevo);
+}
+
+function insigniaPorRacha(racha) {
+  return INSIGNIAS_RACHA.find((insignia) => racha >= insignia.dias) || null;
+}
+
+function registrarEstadoGamificado(plant, estado) {
+  if (!['SALUDABLE', 'EN_RIESGO', 'CRITICO'].includes(estado)) return null;
+  const actual = normalizarProgreso(gamificacion[plant.id]);
+  const dia = fechaLocalISO();
+  actual.dias[dia] = peorEstado(actual.dias[dia], estado);
+  actual.ultimoEstado = estado;
+
+  const fechas = Object.keys(actual.dias).sort();
+  let racha = 0;
+  let criticosConsecutivos = 0;
+  let estadoAnterior = null;
+  const premios = [];
+  const rescates = [];
+
+  fechas.forEach((fecha) => {
+    const diario = actual.dias[fecha];
+    if (diario === 'CRITICO') {
+      criticosConsecutivos += 1;
+      if (criticosConsecutivos > 3) racha = 0;
+    } else {
+      criticosConsecutivos = 0;
+      if (diario === 'SALUDABLE') {
+        racha += 1;
+        premios.push(fecha);
+        if (estadoAnterior === 'CRITICO') rescates.push(fecha);
+      }
+    }
+    estadoAnterior = diario;
+  });
+
+  actual.racha = racha;
+  actual.premios = premios;
+  actual.rescates = rescates;
+  actual.ganados = (premios.length + rescates.length) * 100;
+  actual.puntos = Math.max(0, actual.ganados - actual.gastado);
+  actual.insignias = INSIGNIAS_RACHA
+    .filter((insignia) => racha >= insignia.dias)
+    .map((insignia) => insignia.id);
+
+  gamificacion[plant.id] = actual;
+  storeGamificacion();
+  return actual;
+}
+
+function puntosGanadosTotales() {
+  return Object.values(gamificacion).reduce(
+    (total, entry) => total + (Number(entry.ganados) || 0),
+    0,
+  );
+}
+
+function puntosDisponibles() {
+  return Object.values(gamificacion).reduce(
+    (total, entry) => total + (Number(entry.puntos) || 0),
+    0,
+  );
+}
+
+function nivelJardinero() {
+  const puntos = puntosGanadosTotales();
+  return { nivel: Math.floor(puntos / 100) + 1, progreso: puntos % 100, puntos };
+}
+
+function renderNivel() {
+  const destino = document.getElementById('garden-level');
+  if (!destino) return;
+  const { nivel, progreso } = nivelJardinero();
+  destino.textContent = `Nivel ${nivel} · ${puntosDisponibles()} pts`;
+  destino.style.setProperty('--progreso', `${progreso}%`);
+}
+
+function renderShop() {
+  const contenedor = document.getElementById('shop-items');
+  if (!contenedor) return;
+  const plant = selectedPlant();
+  const aviso = document.getElementById('shop-empty');
+  if (aviso) aviso.classList.toggle('hidden', Boolean(plant));
+  if (!plant) {
+    contenedor.replaceChildren();
+    return;
+  }
+
+  const actual = normalizarProgreso(gamificacion[plant.id]);
+  const insignia = insigniaPorRacha(actual.racha);
+  document.getElementById('shop-plant-name').textContent = plant.nombre;
+  document.getElementById('shop-racha').textContent =
+    `${actual.racha} ${actual.racha === 1 ? 'día' : 'días'}`;
+  document.getElementById('shop-badge').textContent = insignia
+    ? `${insignia.emoji} ${insignia.nombre}`
+    : 'Aún sin insignia';
+  document.getElementById('shop-puntos').textContent = `${actual.puntos} pts disponibles`;
+
+  contenedor.replaceChildren(...TIENDA_SKINS.map((skin) => {
+    const desbloqueado = actual.desbloqueados.includes(skin.id);
+    const equipado = actual.skin === skin.id;
+    const bloqueado = !desbloqueado && actual.puntos < skin.precio;
+    const boton = element(
+      'button',
+      `shop-item${desbloqueado ? ' is-unlocked' : ''}${equipado ? ' is-equipped' : ''}${bloqueado ? ' is-locked' : ''}`,
+    );
+    boton.type = 'button';
+    boton.dataset.action = desbloqueado ? 'equip-skin' : 'buy-skin';
+    boton.dataset.skin = skin.id;
+    boton.append(element('span', 'shop-emoji', skin.emoji));
+    boton.append(element('strong', '', skin.nombre));
+    boton.append(element(
+      'span',
+      'shop-price',
+      desbloqueado ? (equipado ? 'En uso' : 'Equipar') : `${skin.precio} pts`,
+    ));
+    return boton;
+  }));
+}
+
+function manejarSkin(accion, skinId) {
+  const plant = selectedPlant();
+  const skin = TIENDA_SKINS.find((item) => item.id === skinId);
+  if (!plant || !skin) return;
+  const actual = normalizarProgreso(gamificacion[plant.id]);
+
+  if (accion === 'buy-skin') {
+    if (actual.desbloqueados.includes(skinId)) {
+      actual.skin = skinId;
+    } else if (actual.puntos < skin.precio) {
+      showNotice('Puntos insuficientes', `Necesitas ${skin.precio} pts para ${skin.nombre}.`);
+      return;
+    } else {
+      actual.gastado += skin.precio;
+      actual.puntos -= skin.precio;
+      actual.desbloqueados.push(skinId);
+      actual.skin = skinId;
+      showNotice('¡Aspecto comprado!', `${skin.emoji} ${skin.nombre} ya está disponible para ${plant.nombre}.`);
+    }
+  } else {
+    if (!actual.desbloqueados.includes(skinId)) return;
+    actual.skin = skinId;
+  }
+
+  gamificacion[plant.id] = actual;
+  storeGamificacion();
+  renderGarden();
+  renderShop();
 }
 
 async function apiRequest(path, options = {}) {
@@ -151,8 +374,13 @@ function statusClass(status) {
   }[status] || 'offline';
 }
 
-function plantIllustration(speciesName = '') {
-  const name = speciesName.toLowerCase();
+function plantIllustration(plant = '') {
+  const progreso = typeof plant === 'object' ? gamificacion[plant.id] : null;
+  if (progreso?.skin) {
+    const skin = TIENDA_SKINS.find((item) => item.id === progreso.skin);
+    if (skin) return skin.emoji;
+  }
+  const name = (typeof plant === 'string' ? plant : plant?.especie || '').toLowerCase();
   if (name.includes('sansevieria')) return '🪴';
   if (name.includes('potos')) return '🌿';
   if (name.includes('suculenta')) return '🌵';
@@ -246,6 +474,7 @@ async function authenticate(event) {
     });
     token = result.token;
     userEmail = result.usuario.email;
+    gamificacion = readGamificacion();
     const remember = document.getElementById('remember-me').checked;
     localStorage.removeItem('materaToken');
     sessionStorage.removeItem('materaToken');
@@ -280,6 +509,7 @@ async function enterApplication() {
 
   await loadSpecies();
   await refreshGarden();
+  await loadInvitaciones();
   connectRealtime();
   if (!pollTimer) {
     pollTimer = setInterval(() => {
@@ -327,18 +557,95 @@ async function refreshGarden() {
     }));
 
     plants = refreshed;
+    plants.forEach((plant) => registrarEstadoGamificado(plant, statusOf(plant)));
     showMessage(document.getElementById('global-error'), '');
     if (!plants.some((plant) => plant.id === selectedPlantId)) {
       selectedPlantId = plants[0]?.id || '';
     }
     trackStatusChanges(plantsBefore, plants);
     renderGarden();
+    await loadInvitaciones();
     syncPlantSubscriptions();
     if (currentView === 'detail' || currentView === 'history' || currentView === 'manual' || currentView === 'shared') {
       renderSelectedPlant();
     }
   } finally {
     isRefreshing = false;
+  }
+}
+
+async function loadInvitaciones() {
+  if (!token) return;
+  try {
+    const data = await apiRequest('/invitaciones');
+    invitaciones = data.invitaciones || [];
+  } catch (error) {
+    if (error.status === 401) return;
+    invitaciones = [];
+  }
+  renderInvitaciones();
+}
+
+function renderInvitaciones() {
+  const card = document.getElementById('invitations-card');
+  const list = document.getElementById('invitations-list');
+  if (!card || !list) return;
+
+  card.classList.toggle('hidden', invitaciones.length === 0);
+  const contador = document.getElementById('invitations-count');
+  if (contador) contador.textContent = String(invitaciones.length);
+  const badge = document.getElementById('nav-shared-invite-count');
+  if (badge) {
+    badge.textContent = String(invitaciones.length);
+    badge.classList.toggle('hidden', invitaciones.length === 0);
+  }
+
+  list.replaceChildren(...invitaciones.map((invitacion) => {
+    const row = element('div', 'invitation-row');
+    const info = document.createElement('div');
+    info.append(
+      element('strong', '', invitacion.planta_nombre || 'Una planta'),
+      element('small', 'muted', `Invitada por ${invitacion.invitado_por_email || 'otro jardinero'}`),
+    );
+    const actions = element('div', 'invitation-actions');
+
+    const aceptar = element('button', 'button button-primary button-small', 'Aceptar');
+    aceptar.type = 'button';
+    aceptar.dataset.action = 'accept-invitation';
+    aceptar.dataset.planta = invitacion.planta_id;
+
+    const rechazar = element('button', 'button button-secondary button-small', 'Rechazar');
+    rechazar.type = 'button';
+    rechazar.dataset.action = 'reject-invitation';
+    rechazar.dataset.planta = invitacion.planta_id;
+
+    actions.append(aceptar, rechazar);
+    row.append(element('span', 'invitation-emoji', '✉️'), info, actions);
+    return row;
+  }));
+}
+
+async function responderInvitacion(plantaId, aceptar) {
+  try {
+    await apiRequest(
+      `/invitaciones/${encodeURIComponent(plantaId)}/${aceptar ? 'aceptar' : 'rechazar'}`,
+      { method: 'POST' },
+    );
+    invitaciones = invitaciones.filter((item) => item.planta_id !== plantaId);
+    renderInvitaciones();
+    if (aceptar) {
+      showNotice('¡Invitación aceptada!', 'Ya puedes ver y cuidar esa planta.');
+      selectedPlantId = plantaId;
+      await refreshGarden();
+      if (!plants.some((plant) => plant.id === plantaId)) {
+        setTimeout(() => refreshGarden().then(renderSelectedPlant), 300);
+      }
+      navigate('shared');
+    } else {
+      showNotice('Invitación rechazada', 'No tendrás acceso a esa planta.');
+    }
+  } catch (err) {
+    showNotice('No se pudo responder', err.message || 'Intenta nuevamente.');
   }
 }
 
@@ -398,6 +705,7 @@ function applyRealtimeReading(payload) {
     addAlert(plant, nextStatus, `El estado de ${plant.nombre} cambió a ${prettyStatus(nextStatus).toLowerCase()}.`);
   }
   lastStatuses.set(plant.id, nextStatus);
+  registrarEstadoGamificado(plant, nextStatus);
   renderGarden();
   showMessage(document.getElementById('global-error'), '');
 }
@@ -436,6 +744,8 @@ function addAlert(plant, status, message) {
 
 function renderGarden() {
   renderStats();
+  renderNivel();
+  renderShop();
   document.getElementById('plant-total').textContent = plants.length;
   document.getElementById('nav-plant-count').textContent = plants.length;
   document.getElementById('settings-plant-count').textContent = plants.length;
@@ -503,7 +813,7 @@ function makePlantCard(plant) {
   card.setAttribute('aria-label', `Ver ${plant.nombre}, ${prettyStatus(status)}`);
 
   const cover = element('span', 'plant-art');
-  const art = element('span', 'plant-emoji', plantIllustration(plant.especie));
+  const art = element('span', 'plant-emoji', plantIllustration(plant));
   cover.append(art);
   const online = element('span', `online-indicator ${plant.connected ? 'is-online' : ''}`);
   online.setAttribute('aria-label', plant.connected ? 'Conectada' : 'Desconectada');
@@ -517,6 +827,19 @@ function makePlantCard(plant) {
   const badge = element('span', `status-badge ${statusClass(status)}`);
   badge.append(element('i', 'status-dot'), document.createTextNode(prettyStatus(status)));
   body.append(badge);
+
+  const progreso = normalizarProgreso(gamificacion[plant.id]);
+  if (progreso.racha > 0) {
+    const insignia = insigniaPorRacha(progreso.racha);
+    const gameRow = element('span', 'game-row');
+    gameRow.append(element(
+      'span',
+      'game-badge',
+      `🔥 ${progreso.racha} ${progreso.racha === 1 ? 'día' : 'días'}`,
+    ));
+    if (insignia) gameRow.append(element('span', 'game-medal', insignia.emoji));
+    body.append(gameRow);
+  }
 
   if (plant.latest) {
     const metrics = element('span', 'plant-card-metrics');
@@ -584,15 +907,20 @@ function renderSelectedPlant() {
   }
   document.getElementById('detail-title').textContent = plant.nombre;
   document.getElementById('detail-species').textContent = plant.especie;
-  document.getElementById('detail-plant-art').textContent = plantIllustration(plant.especie);
+  document.getElementById('detail-plant-art').textContent = plantIllustration(plant);
   document.getElementById('about-species').textContent = plant.especie;
   document.getElementById('about-device').textContent = plant.device_id || 'ESP32';
   document.getElementById('about-readings').textContent = String(plant.readings.length);
   document.getElementById('shared-plant-name').textContent = plant.nombre;
   document.getElementById('shared-plant-species').textContent = plant.especie;
-  document.getElementById('shared-plant-art').textContent = plantIllustration(plant.especie);
+  document.getElementById('shared-plant-art').textContent = plantIllustration(plant);
   document.getElementById('history-plant').value = plant.id;
   document.getElementById('shared-plant-select').value = plant.id;
+
+  const esPropietario = plant.es_propietario !== false;
+  document.querySelectorAll(
+    '[data-action="invite-collaborator"], [data-action="view-credentials"], [data-action="edit-plant"]',
+  ).forEach((control) => control.classList.toggle('hidden', !esPropietario));
 
   const status = statusOf(plant);
   const connectionBanner = document.getElementById('connection-banner');
@@ -907,9 +1235,11 @@ function navigate(view) {
     history: 'Historial',
     manual: 'Diagnóstico manual',
     shared: 'Cuidado compartido',
+    shop: 'Tienda de aspecto',
     alerts: 'Notificaciones',
     settings: 'Configuración',
   }[view] || 'Jardín';
+  if (view === 'shop') renderShop();
   document.getElementById('notification-popover').classList.add('hidden');
   document.getElementById('sidebar').classList.remove('is-open');
   document.querySelectorAll('.mobile-bottom-nav [data-view-link]').forEach((button) => {
@@ -932,6 +1262,7 @@ function signOut(message = '') {
   userEmail = '';
   displayName = '';
   plants = [];
+  invitaciones = [];
   selectedPlantId = '';
   alerts = [];
   deviceCredentials = null;
@@ -940,6 +1271,8 @@ function signOut(message = '') {
   sessionStorage.removeItem('materaToken');
   localStorage.removeItem('materaEmail');
   localStorage.removeItem('materaName');
+  gamificacion = {};
+  renderInvitaciones();
   document.getElementById('global-error').classList.add('hidden');
   appShell.classList.add('hidden');
   authPanel.classList.remove('hidden');
@@ -995,10 +1328,6 @@ async function createPlant() {
       method: 'POST',
       body: JSON.stringify({ nombre: name, especie: speciesName }),
     });
-    document.getElementById('new-device-id').textContent = deviceCredentials.dispositivo_id;
-    document.getElementById('new-device-token').textContent = deviceCredentials.token_dispositivo;
-    document.getElementById('new-plant-credentials').classList.remove('hidden');
-    document.getElementById('sensor-waiting-label').textContent = 'Buscando sensor… puedes continuar con valores manuales.';
     showPlantStep(2);
   } catch (error) {
     showNotice('No se pudo agregar la planta', error.message);
@@ -1134,18 +1463,19 @@ async function openCredentialsModal() {
   const plant = selectedPlant();
   if (!plant) return;
   try {
-    const creds = await apiRequest(`/plantas/${encodeURIComponent(plant.id)}/credenciales`);
-    document.getElementById('cred-plant-title').textContent = `Credenciales · ${creds.nombre}`;
+    const creds = await apiRequest(
+      `/plantas/${encodeURIComponent(plant.id)}/credenciales`
+    );
+    document.getElementById('cred-plant-title').textContent = `Dispositivo · ${creds.nombre}`;
     document.getElementById('cred-device-id').textContent = creds.dispositivo_id;
-    document.getElementById('cred-device-token').textContent = creds.token_dispositivo;
-    const snippet = `#define DEVICE_ID    "${creds.dispositivo_id}"\n` +
-      `#define DEVICE_TOKEN "${creds.token_dispositivo}"\n` +
-      `#define ESPECIE      "${creds.especie}"`;
-    document.getElementById('cred-config-snippet').textContent = snippet;
     credentialsDialog.showModal();
   } catch (err) {
-    showNotice('Error', err.message || 'No se pudieron obtener las credenciales.');
+    showNotice('Error', err.message || 'No se pudo obtener el dispositivo.');
   }
+}
+
+function abrirAsistenteProvisionamiento() {
+  provisioningDialog.showModal();
 }
 
 function openEditPlantModal() {
@@ -1226,7 +1556,7 @@ async function sendInvitation() {
       method: 'POST',
       body: JSON.stringify({ email }),
     });
-    showMessage(successEl, `¡${email} agregado al equipo de cuidado!`);
+    showMessage(successEl, `Invitación enviada a ${email}. Debe aceptarla para unirse al equipo.`);
     emailInput.value = '';
     await renderSharedTeamAndActivities();
     setTimeout(() => {
@@ -1255,9 +1585,10 @@ async function renderSharedTeamAndActivities() {
     ]);
 
     const team = teamRes.colaboradores || [];
-    if (membersCount) membersCount.textContent = String(team.length);
+    const pendientes = teamRes.invitaciones || [];
+    if (membersCount) membersCount.textContent = String(team.length + pendientes.length);
     if (membersList) {
-      membersList.replaceChildren(...team.map((member) => {
+      const filas = team.map((member) => {
         const initial = (member.email || 'U')[0].toUpperCase();
         const row = element('div', 'member-row');
         const info = document.createElement('div');
@@ -1272,7 +1603,22 @@ async function renderSharedTeamAndActivities() {
           member.es_dueno ? element('span', 'owner-crown', '♛') : document.createElement('span'),
         );
         return row;
-      }));
+      });
+      pendientes.forEach((invitacion) => {
+        const row = element('div', 'member-row is-pending');
+        const info = document.createElement('div');
+        info.replaceChildren(
+          element('strong', '', invitacion.email || 'Invitado'),
+          element('small', '', 'Invitación enviada · pendiente de aceptar'),
+        );
+        row.replaceChildren(
+          element('span', 'avatar', (invitacion.email || 'I')[0].toUpperCase()),
+          info,
+          element('span', 'pending-pill', 'Pendiente'),
+        );
+        filas.push(row);
+      });
+      membersList.replaceChildren(...filas);
     }
 
     const activities = actRes.actividades || [];
@@ -1363,13 +1709,24 @@ document.addEventListener('click', (event) => {
     addPlantDialog.close();
     noticeDialog.close();
     credentialsDialog?.close();
+    provisioningDialog?.close();
     editPlantDialog?.close();
     inviteDialog?.close();
     resetPasswordDialog?.close();
   }
   if (action === 'view-credentials') openCredentialsModal();
+  if (action === 'open-provisioning') abrirAsistenteProvisionamiento();
   if (action === 'edit-plant') openEditPlantModal();
   if (action === 'invite-collaborator') openInviteModal();
+  if (action === 'buy-skin' || action === 'equip-skin') {
+    manejarSkin(action, event.target.closest('[data-skin]')?.dataset.skin);
+  }
+  if (action === 'accept-invitation' || action === 'reject-invitation') {
+    responderInvitacion(
+      event.target.closest('[data-planta]')?.dataset.planta,
+      action === 'accept-invitation',
+    );
+  }
 });
 
 document.querySelectorAll('[data-filter]').forEach((button) => {
@@ -1443,12 +1800,13 @@ document.querySelectorAll('#manual-form input[type="range"]').forEach((input) =>
   });
 });
 document.getElementById('plant-next').addEventListener('click', createPlant);
+document.getElementById('provision-from-add')?.addEventListener('click', abrirAsistenteProvisionamiento);
+document.getElementById('open-provisioning')?.addEventListener('click', abrirAsistenteProvisionamiento);
 document.getElementById('plant-finish').addEventListener('click', finishAddPlant);
 document.getElementById('plant-done').addEventListener('click', async () => {
   addPlantDialog.close();
   if (deviceCredentials?.id) selectedPlantId = deviceCredentials.id;
   document.getElementById('add-plant-form').reset();
-  document.getElementById('new-plant-credentials').classList.add('hidden');
   deviceCredentials = null;
   try {
     await refreshGarden();
@@ -1456,14 +1814,6 @@ document.getElementById('plant-done').addEventListener('click', async () => {
   } catch (error) {
     showMessage(document.getElementById('global-error'), error.message);
     navigate('plants');
-  }
-});
-document.getElementById('copy-new-token').addEventListener('click', async () => {
-  try {
-    await navigator.clipboard.writeText(document.getElementById('new-device-token').textContent);
-    document.getElementById('sensor-waiting-label').textContent = 'Token copiado. Guárdalo para configurar el simulador.';
-  } catch {
-    showNotice('No se pudo copiar', 'Selecciona el token y cópialo manualmente antes de cerrar esta ventana.');
   }
 });
 document.querySelectorAll('[data-detail-tab]').forEach((button) => {
@@ -1481,22 +1831,6 @@ document.getElementById('copy-cred-id')?.addEventListener('click', async () => {
   const btn = document.getElementById('copy-cred-id');
   btn.textContent = '¡ID Copiado!';
   setTimeout(() => { btn.textContent = 'Copiar ID de Dispositivo'; }, 2000);
-});
-
-document.getElementById('copy-cred-token')?.addEventListener('click', async () => {
-  const val = document.getElementById('cred-device-token').textContent;
-  await navigator.clipboard.writeText(val);
-  const btn = document.getElementById('copy-cred-token');
-  btn.textContent = '¡Token Copiado!';
-  setTimeout(() => { btn.textContent = 'Copiar Token JWT'; }, 2000);
-});
-
-document.getElementById('copy-cred-config')?.addEventListener('click', async () => {
-  const val = document.getElementById('cred-config-snippet').textContent;
-  await navigator.clipboard.writeText(val);
-  const btn = document.getElementById('copy-cred-config');
-  btn.textContent = '¡Configuración Copiada!';
-  setTimeout(() => { btn.textContent = 'Copiar Bloque (respaldo)'; }, 2000);
 });
 
 document.getElementById('save-edit-plant')?.addEventListener('click', saveEditPlant);
