@@ -57,9 +57,11 @@ lecturas nuevas por WebSocket sin refrescar la página.
 
 El alta de planta usa un flujo de tres pasos. Al crear la planta, el backend escribe
 automáticamente el identificador, la clave secreta del dispositivo y la especie en
-`arduino/matera_esp32/config.h`. Antes de grabar la ESP32, ajusta solo `BACKEND_BASE_URL` a la
-IP LAN del backend. No hay que copiar tokens: la ESP32 usa esa clave para pedir su JWT y
-guarda la configuración del WiFi en memoria no volátil.
+`arduino/matera_esp32/config.h`. `BACKEND_BASE_URL` es solo el valor inicial; si el backend
+está encendido, la ESP32 pregunta por broadcast UDP al puerto **5001** y guarda la IP real que
+responde el servidor. No hay que copiar tokens: la ESP32 usa esa clave para pedir su JWT y
+guarda la configuración del WiFi en memoria no volátil. El descubrimiento necesita que el
+firewall permita UDP/5001 para `python.exe` en la red correspondiente.
 
 Si la ESP32 está encendida y conectada al backend al crear la planta, el backend emite
 `planta_asignada` en el namespace `/dispositivos` con el ID, el token, la clave y la especie.
@@ -89,10 +91,14 @@ portal `http://192.168.4.1/`; elige tu WiFi, escribe la contraseña y guarda. La
 reinicia, se conecta y descarga su token sola. «Credenciales ESP32» en el detalle solo
 muestra el ID del dispositivo y los pasos de conexión.
 
-Si ya guardaste un WiFi y quieres volver a ver el QR, abre el Monitor Serie a 115200 y
-envía `QR` (o `RESET`): borra la configuración guardada y reinicia en modo portal. En el
-mismo monitor puedes enviar `ESTADO` para ver WiFi, IP, backend, dispositivo y si el
-WebSocket está conectado.
+Si cambiaste de WiFi o de red, abre el Monitor Serie a 115200 y envía `RECONF`: borra solo
+el WiFi y la URL guardada, conserva la identidad de la planta y abre el portal con la IP
+compilada ya cargada. `QR` (o `RESET`) borra toda la configuración. En el mismo monitor
+puedes enviar `ESTADO` para ver WiFi, IP, backend, dispositivo y si el WebSocket está
+conectado, o `BACKEND http://IP:5000` para cambiar solo la URL sin perder nada.
+
+Si la placa tiene WiFi pero el backend cambió de IP estando encendida, vuelve a descubrirlo
+por UDP cada 60 s mientras no conecte el WebSocket; no necesitas tocar el monitor.
 
 El botón de rotación (`POST /api/v1/plantas/{id}/credenciales/rotar`) incrementa la versión
 del token. La ESP32 detecta el error `TOKEN_REVOCADO` en el callback del WebSocket, pide uno

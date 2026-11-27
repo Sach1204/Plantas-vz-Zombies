@@ -8,6 +8,7 @@
 #include <DNSServer.h>
 #include <Preferences.h>
 #include <HTTPClient.h>
+#include <WiFiUdp.h>
 #include <WebSocketsClient.h>
 #include <DHTesp.h>
 #include <time.h>
@@ -30,6 +31,9 @@
 #define OLED_HEIGHT 64
 #define WS_NAMESPACE "/dispositivos"
 #define WS_PATH "/socket.io/?EIO=4&transport=websocket"
+#define DESCUBRIMIENTO_PUERTO 5001
+#define DESCUBRIMIENTO_PETICION "MATERA_BUSCAR_BACKEND_V1"
+#define DESCUBRIMIENTO_RESPUESTA "MATERA_BACKEND|"
 
 Adafruit_SSD1306 display(OLED_WIDTH, OLED_HEIGHT, &Wire, -1);
 DHTesp dht;
@@ -58,10 +62,13 @@ unsigned long ultimoAvisoSinLectura = 0;
 String wsPayloadPendiente;
 String wsTokenConectado;
 const unsigned long intervaloEnvio = INTERVALO_SEGUNDOS * 1000UL;
+unsigned long ultimoDescubrimiento = 0;
 
 void iniciarProvisioning();
 void configurarWebSocket();
 bool renovarToken();
+bool descubrirBackend();
+bool asegurarBackend();
 
 void escanearI2C() {
   Serial.println(F("[I2C] Dispositivos encontrados:"));
@@ -82,9 +89,19 @@ void revisarComandosSerie() {
   Serial.print(F("[CMD] Recibido: "));
   Serial.println(linea);
   if (comando == "QR" || comando == "RESET") {
-    Serial.println(F("[CMD] Borrando WiFi guardado; reiniciando en modo QR..."));
+    Serial.println(F("[CMD] Borrando toda la configuración; reiniciando en modo QR..."));
     prefs.begin("matera", false);
     prefs.clear();
+    prefs.end();
+    delay(500);
+    ESP.restart();
+  } else if (comando == "RECONF") {
+    Serial.println(F("[CMD] Borrando WiFi y backend guardados; conservo la planta..."));
+    prefs.begin("matera", false);
+    prefs.remove("wifi_ssid");
+    prefs.remove("wifi_pass");
+    prefs.remove("backend");
+    prefs.remove("provisioned");
     prefs.end();
     delay(500);
     ESP.restart();
@@ -116,7 +133,7 @@ void revisarComandosSerie() {
     delay(500);
     ESP.restart();
   } else {
-    Serial.println(F("[CMD] Usa QR, RESET, ESTADO o BACKEND http://IP:5000."));
+    Serial.println(F("[CMD] Usa RECONF (solo WiFi), QR/RESET (todo), ESTADO o BACKEND http://IP:5000."));
   }
 }
 
@@ -234,24 +251,30 @@ void cargarConfiguracion() {
 }
 
 void guardarConfiguracion(const String& ssid, const String& pass, const String& backend) {
+  String id = deviceIdGuardado.length() > 0 ? deviceIdGuardado : String(DEVICE_ID);
+  String token = tokenGuardado.length() > 0 ? tokenGuardado : String(DEVICE_TOKEN);
+  String clave = deviceKeyGuardado.length() > 0 ? deviceKeyGuardado : String(DEVICE_KEY);
+  String specie = especieGuardada.length() > 0 ? especieGuardada : String(ESPECIE);
+  String url = backend.length() > 0 ? backend : backendGuardado;
+
   prefs.begin("matera", false);
   prefs.putString("wifi_ssid", ssid);
   prefs.putString("wifi_pass", pass);
-  prefs.putString("device", DEVICE_ID);
-  prefs.putString("device_key", DEVICE_KEY);
-  prefs.putString("specie", ESPECIE);
-  prefs.putString("backend", backend);
-  prefs.putString("token", DEVICE_TOKEN);
+  prefs.putString("device", id);
+  prefs.putString("device_key", clave);
+  prefs.putString("specie", specie);
+  prefs.putString("backend", url);
+  prefs.putString("token", token);
   prefs.putBool("provisioned", true);
   prefs.end();
 
   ssidGuardado = ssid;
   passGuardado = pass;
-  deviceIdGuardado = DEVICE_ID;
-  deviceKeyGuardado = DEVICE_KEY;
-  especieGuardada = ESPECIE;
-  backendGuardado = backend;
-  tokenGuardado = DEVICE_TOKEN;
+  deviceIdGuardado = id;
+  deviceKeyGuardado = clave;
+  especieGuardada = specie;
+  backendGuardado = url;
+  tokenGuardado = token;
 }
 
 void guardarIdentidad(
@@ -295,7 +318,8 @@ void manejarRaiz() {
   html += "<input type='hidden' name='d' value='" + escaparHtml(DEVICE_ID) + "'>";
   html += "<input type='hidden' name='t' value='" + escaparHtml(token) + "'>";
   html += "<input type='hidden' name='e' value='" + escaparHtml(specie) + "'>";
-  html += "<input type='hidden' name='b' value='" + escaparHtml(backend) + "'>";
+  html += "<label>Backend (URL del servidor)<input name='b' value='" + escaparHtml(backend)
+       + "' placeholder='http://IP:5000' required></label>";
   html += "<label>Red WiFi<input name='s' list='redes' value='" + escaparHtml(ssidGuardado)
        + "' placeholder='Selecciona tu WiFi' required></label>";
   html += "<datalist id='redes'>" + opcionesRedes + "</datalist>";
@@ -665,6 +689,67 @@ bool renovarToken() {
   return true;
 }
 
+bool guardarBackendDescubierto(const String& url) {
+  String normalizada = url;
+  normalizada.trim();
+  while (normalizada.endsWith("/")) normalizada.remove(normalizada.length() - 1);
+  if (!normalizada.startsWith("http://") && !normalizada.startsWith("https://")) {
+    return false;
+  }
+  prefs.begin("matera", false);
+  prefs.putString("backend", normalizada);
+  prefs.end();
+  backendGuardado = normalizada;
+  Serial.printf("[Descubrimiento] Backend actualizado: %s\n", normalizada.c_str());
+  return true;
+}
+
+bool descubrirBackend() {
+  if (WiFi.status() != WL_CONNECTED) return false;
+
+  WiFiUDP udp;
+  if (!udp.begin(42124)) return false;
+  udp.beginPacket("255.255.255.255", DESCUBRIMIENTO_PUERTO);
+  udp.write(
+    (const uint8_t*)DESCUBRIMIENTO_PETICION,
+    strlen(DESCUBRIMIENTO_PETICION)
+  );
+  bool enviado = udp.endPacket();
+  if (!enviado) {
+    udp.stop();
+    return false;
+  }
+
+  Serial.println(F("[Descubrimiento] Buscando backend en la red..."));
+  unsigned long inicio = millis();
+  char buf[256];
+  while (millis() - inicio < 2000) {
+    int tamano = udp.parsePacket();
+    if (tamano > 0) {
+      int leidos = udp.read(buf, sizeof(buf) - 1);
+      if (leidos > 0) {
+        buf[leidos] = '\0';
+        String respuesta(buf);
+        if (respuesta.startsWith(DESCUBRIMIENTO_RESPUESTA)) {
+          String url = respuesta.substring(strlen(DESCUBRIMIENTO_RESPUESTA));
+          udp.stop();
+          return guardarBackendDescubierto(url);
+        }
+      }
+    }
+    delay(20);
+  }
+  udp.stop();
+  Serial.println(F("[Descubrimiento] Sin respuesta; conservo la URL guardada."));
+  return false;
+}
+
+bool asegurarBackend() {
+  if (renovarToken()) return true;
+  if (descubrirBackend()) return renovarToken();
+  return false;
+}
+
 bool sincronizarConfiguracionDesdeBackend() {
   if (tokenGuardado.length() < 40) return false;
 
@@ -724,7 +809,7 @@ void enviarLectura(float humedad, float luz, float temperatura, int infrarrojo) 
 
 void setup() {
   Serial.begin(115200);
-  Serial.println(F("[CMD] QR: portal WiFi | ESTADO: diagnóstico | BACKEND http://IP:5000: cambiar IP"));
+  Serial.println(F("[CMD] RECONF: WiFi+IP | QR: todo | ESTADO | BACKEND http://IP:5000"));
   iniciarOled();
 
   pinMode(PIN_IR, INPUT_PULLUP);
@@ -744,7 +829,8 @@ void setup() {
   }
 
   sincronizarHora();
-  bool tokenOk = renovarToken();
+  bool tokenOk = asegurarBackend();
+  ultimoDescubrimiento = millis();
   bool syncOk = sincronizarConfiguracionDesdeBackend();
   configurarWebSocket();
   if (tokenOk && syncOk) {
@@ -772,6 +858,10 @@ void loop() {
   if (wsReconectarPendiente) {
     wsReconectarPendiente = false;
     reconectarWebSocket();
+  }
+  if (!wsConectado && millis() - ultimoDescubrimiento > 60000) {
+    ultimoDescubrimiento = millis();
+    if (descubrirBackend() && renovarToken()) reconectarWebSocket();
   }
   if (wsAckPendiente && millis() - wsFechaAck > 12000) {
     reconectarWebSocket();
